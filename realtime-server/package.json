@@ -6,7 +6,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "test:relay": "pnpm build && node scripts/relay-check.mjs"
+    "test:relay": "pnpm build && node scripts/relay-check.mjs",
+    "test:proximity": "pnpm build && node scripts/proximity-check.mjs"
   },
   "dependencies": {
     "@proxima/shared": "workspace:*",

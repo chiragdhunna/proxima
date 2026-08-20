@@ -6,8 +6,14 @@ import {
   type MoveEvent,
   type PositionBroadcast,
 } from '@proxima/shared';
+import {
+  DEFAULT_PROXIMITY_HYSTERESIS,
+  DEFAULT_PROXIMITY_RADIUS,
+  evaluateProximity,
+  pairKey,
+} from './proximity.js';
 
-interface UserPosition {
+export interface UserPosition {
   x: number;
   y: number;
   direction: MoveEvent['direction'];
@@ -18,6 +24,7 @@ export interface RealtimeServer {
   httpServer: HttpServer;
   io: Server;
   rooms: Map<string, Map<string, UserPosition>>;
+  stop: () => void;
 }
 
 export function createRealtimeServer(httpServer = createServer()): RealtimeServer {
@@ -25,6 +32,7 @@ export function createRealtimeServer(httpServer = createServer()): RealtimeServe
     cors: { origin: true },
   });
   const rooms = new Map<string, Map<string, UserPosition>>();
+  const connectedPairs = new Map<string, Set<string>>();
 
   const removeFromRoom = (socket: Parameters<NonNullable<Parameters<typeof io.on>[1]>>[0]) => {
     const roomId = socket.data.roomId as string | undefined;
@@ -34,8 +42,17 @@ export function createRealtimeServer(httpServer = createServer()): RealtimeServe
 
     const room = rooms.get(roomId);
     room?.delete(socket.id);
+    const roomPairs = connectedPairs.get(roomId);
+    if (roomPairs) {
+      for (const key of [...roomPairs]) {
+        if (key.split(':').includes(socket.id)) {
+          roomPairs.delete(key);
+        }
+      }
+    }
     if (room && room.size === 0) {
       rooms.delete(roomId);
+      connectedPairs.delete(roomId);
     }
     socket.leave(roomId);
     delete socket.data.roomId;
@@ -53,6 +70,7 @@ export function createRealtimeServer(httpServer = createServer()): RealtimeServe
       const room = rooms.get(roomId) ?? new Map<string, UserPosition>();
       room.set(socket.id, { x: 0, y: 0, direction: 'down', isMoving: false });
       rooms.set(roomId, room);
+      connectedPairs.set(roomId, connectedPairs.get(roomId) ?? new Set<string>());
     });
 
     socket.on(SOCKET_EVENTS.LEAVE_ROOM, () => {
@@ -87,5 +105,29 @@ export function createRealtimeServer(httpServer = createServer()): RealtimeServe
     });
   });
 
-  return { httpServer, io, rooms };
+  const proximityTimer = setInterval(() => {
+    for (const [roomId, room] of rooms) {
+      const roomPairs = connectedPairs.get(roomId) ?? new Set<string>();
+      connectedPairs.set(roomId, roomPairs);
+      const { connects, disconnects } = evaluateProximity(
+        room,
+        roomPairs,
+        DEFAULT_PROXIMITY_RADIUS,
+        DEFAULT_PROXIMITY_HYSTERESIS,
+      );
+      for (const { pair: [, recipientId], event } of connects) {
+        io.to(recipientId).emit(SOCKET_EVENTS.PEER_SHOULD_CONNECT, event);
+      }
+      for (const { pair: [, recipientId], event } of disconnects) {
+        io.to(recipientId).emit(SOCKET_EVENTS.PEER_SHOULD_DISCONNECT, event);
+      }
+    }
+  }, 100);
+
+  return {
+    httpServer,
+    io,
+    rooms,
+    stop: () => clearInterval(proximityTimer),
+  };
 }
