@@ -3,3 +3,5 @@ packages:
   - realtime-server
   - api-server
   - shared
+allowBuilds:
+  esbuild: set this to true or false

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Proxima Audio Spike - Bob</title>
+    <style>
+      body { font: 16px sans-serif; margin: 2rem; }
+      #arena { background: #eef2ff; height: 420px; max-width: 720px; position: relative; }
+      .avatar { cursor: grab; height: 48px; position: absolute; width: 48px; }
+      #status { min-height: 1.5rem; }
+    </style>
+  </head>
+  <body data-name="Bob">
+    <h1>Bob</h1>
+    <p id="status">Connecting...</p>
+    <button id="mic" type="button">Mute microphone</button>
+    <div id="arena"><div id="avatar" class="avatar" style="background:#3978d1; left:620px; top:180px;"></div></div>
+    <div id="audio"></div>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="/spike.js"></script>
+  </body>
+</html>

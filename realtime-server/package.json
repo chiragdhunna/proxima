@@ -7,7 +7,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "test:relay": "pnpm build && node scripts/relay-check.mjs",
-    "test:proximity": "pnpm build && node scripts/proximity-check.mjs"
+    "test:proximity": "pnpm build && node scripts/proximity-check.mjs",
+    "start:audio-spike": "pnpm build && node scripts/audio-spike-server.mjs"
   },
   "dependencies": {
     "@proxima/shared": "workspace:*",

@@ -5,6 +5,9 @@ import {
   type JoinRoomEvent,
   type MoveEvent,
   type PositionBroadcast,
+  type SignalAnswer,
+  type SignalIceCandidate,
+  type SignalOffer,
 } from '@proxima/shared';
 import {
   DEFAULT_PROXIMITY_HYSTERESIS,
@@ -100,10 +103,44 @@ export function createRealtimeServer(httpServer = createServer()): RealtimeServe
       socket.to(roomId).emit(SOCKET_EVENTS.POSITION_BROADCAST, broadcast);
     });
 
+    socket.on(SOCKET_EVENTS.SIGNAL_OFFER, (event: SignalOffer) => {
+      relaySignal(socket, event.targetPeerId, SOCKET_EVENTS.SIGNAL_OFFER, {
+        ...event,
+        senderPeerId: socket.id,
+      });
+    });
+
+    socket.on(SOCKET_EVENTS.SIGNAL_ANSWER, (event: SignalAnswer) => {
+      relaySignal(socket, event.targetPeerId, SOCKET_EVENTS.SIGNAL_ANSWER, {
+        ...event,
+        senderPeerId: socket.id,
+      });
+    });
+
+    socket.on(SOCKET_EVENTS.SIGNAL_ICE_CANDIDATE, (event: SignalIceCandidate) => {
+      relaySignal(socket, event.targetPeerId, SOCKET_EVENTS.SIGNAL_ICE_CANDIDATE, {
+        ...event,
+        senderPeerId: socket.id,
+      });
+    });
+
     socket.on('disconnect', () => {
       removeFromRoom(socket);
     });
   });
+
+  function relaySignal(
+    socket: Parameters<NonNullable<Parameters<typeof io.on>[1]>>[0],
+    targetPeerId: string,
+    eventName: string,
+    payload: object,
+  ): void {
+    const roomId = socket.data.roomId as string | undefined;
+    if (!roomId || !io.sockets.sockets.get(targetPeerId)?.rooms.has(roomId)) {
+      return;
+    }
+    io.to(targetPeerId).emit(eventName, payload);
+  }
 
   const proximityTimer = setInterval(() => {
     for (const [roomId, room] of rooms) {

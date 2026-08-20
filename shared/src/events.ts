@@ -35,14 +35,26 @@ export interface SignalOffer {
   sdp: RTCSessionDescriptionInit;
 }
 
+export interface RelayedSignalOffer extends SignalOffer {
+  senderPeerId: string;
+}
+
 export interface SignalAnswer {
   targetPeerId: string;
   sdp: RTCSessionDescriptionInit;
 }
 
+export interface RelayedSignalAnswer extends SignalAnswer {
+  senderPeerId: string;
+}
+
 export interface SignalIceCandidate {
   targetPeerId: string;
   candidate: RTCIceCandidateInit;
+}
+
+export interface RelayedSignalIceCandidate extends SignalIceCandidate {
+  senderPeerId: string;
 }
 
 // ---- Presence ----
