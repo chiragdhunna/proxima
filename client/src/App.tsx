@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { SOCKET_EVENTS, type PositionBroadcast } from '@proxima/shared';
+import { WebRtcManager } from './webrtc/WebRtcManager';
 
 type Avatar = {
   id: string;
@@ -57,6 +58,7 @@ const messages = [
 
 function App() {
   const socketRef = useRef<Socket | null>(null);
+  const webrtcRef = useRef<WebRtcManager | null>(null);
   const [localAvatar, setLocalAvatar] = useState(STARTING_AVATAR);
   const [remoteAvatars, setRemoteAvatars] = useState<Avatar[]>(INITIAL_AVATARS);
   const [micOn, setMicOn] = useState(true);
@@ -65,22 +67,34 @@ function App() {
   const [message, setMessage] = useState('');
   const [connectionLabel, setConnectionLabel] = useState('Room synced');
   const [sentMessages, setSentMessages] = useState(messages);
+  const [remoteStreams, setRemoteStreams] = useState<Array<{ peerId: string; stream: MediaStream }>>([]);
 
   useEffect(() => {
     const socket = io(import.meta.env.VITE_REALTIME_URL ?? 'http://localhost:3001', { autoConnect: true });
     socketRef.current = socket;
+    const webrtc = new WebRtcManager(socket, {
+      onStatus: setConnectionLabel,
+      onRemoteStream: (peerId, stream) => {
+        setRemoteStreams((current) => current.some((item) => item.peerId === peerId)
+          ? current.map((item) => item.peerId === peerId ? { peerId, stream } : item)
+          : [...current, { peerId, stream }]);
+      },
+    });
+    webrtcRef.current = webrtc;
     socket.on('connect', () => {
       setConnectionLabel('Room synced');
       socket.emit('join-room', { roomId: ROOM_ID });
       emitPosition(socket, localAvatar);
+      void webrtc.startAudio();
     });
     socket.on('disconnect', () => setConnectionLabel('Reconnecting...'));
     socket.on(SOCKET_EVENTS.POSITION_BROADCAST, (position: PositionBroadcast) => {
-      setRemoteAvatars((current) => current.map((avatar) => (
-        avatar.id === position.userId ? { ...avatar, x: position.x, y: position.y } : avatar
-      )));
+      setRemoteAvatars((current) => current.some((avatar) => avatar.id === position.userId)
+        ? current.map((avatar) => avatar.id === position.userId ? { ...avatar, x: position.x, y: position.y } : avatar)
+        : [...current, { id: position.userId, name: `Guest ${position.userId.slice(0, 4)}`, role: 'Guest', color: '#5b93d3', x: position.x, y: position.y, status: 'online' }]);
     });
     return () => {
+      webrtc.close();
       socket.disconnect();
     };
     // The socket should be created once for the room session.
@@ -113,6 +127,19 @@ function App() {
     if (!message.trim()) return;
     setSentMessages((current) => [...current, { author: 'You', text: message.trim(), time: 'now' }]);
     setMessage('');
+  }
+
+  function toggleMic() {
+    setMicOn((enabled) => {
+      const next = !enabled;
+      webrtcRef.current?.setMicEnabled(next);
+      return next;
+    });
+  }
+
+  async function toggleCamera() {
+    const enabled = await webrtcRef.current?.setCameraEnabled(!cameraOn);
+    setCameraOn(enabled ?? false);
   }
 
   return (
@@ -152,12 +179,13 @@ function App() {
             <div className="desk desk-one"><i /><i /><i /></div><div className="desk desk-two"><i /><i /><i /></div>
             {remoteAvatars.map((avatar) => <AvatarToken key={avatar.id} avatar={avatar} />)}
             <AvatarToken avatar={localAvatar} local />
+            {remoteStreams.map(({ peerId, stream }) => <RemoteMedia key={peerId} peerId={peerId} stream={stream} />)}
             <div className="map-controls"><button aria-label="Zoom out">−</button><span>100%</span><button aria-label="Zoom in">+</button></div>
             <div className="stage-hint"><span className="key-chip">W</span><span className="key-chip">A</span><span className="key-chip">S</span><span className="key-chip">D</span><span>to move around</span></div>
           </div>
           <div className="control-dock">
-            <button className={`dock-button ${micOn ? '' : 'off'}`} onClick={() => setMicOn((on) => !on)} aria-label={micOn ? 'Mute microphone' : 'Unmute microphone'}><Mic size={19} /><span>{micOn ? 'Mute' : 'Unmute'}</span></button>
-            <button className={`dock-button ${cameraOn ? 'selected' : ''}`} onClick={() => setCameraOn((on) => !on)} aria-label="Toggle camera"><Video size={19} /><span>Camera</span></button>
+            <button className={`dock-button ${micOn ? '' : 'off'}`} onClick={toggleMic} aria-label={micOn ? 'Mute microphone' : 'Unmute microphone'}><Mic size={19} /><span>{micOn ? 'Mute' : 'Unmute'}</span></button>
+            <button className={`dock-button ${cameraOn ? 'selected' : ''}`} onClick={() => void toggleCamera()} aria-label="Toggle camera"><Video size={19} /><span>Camera</span></button>
             <button className="dock-button" aria-label="Listen to nearby audio"><Headphones size={19} /><span>Nearby</span></button>
             <div className="dock-divider" />
             <button className="dock-button leave" aria-label="Leave room"><X size={19} /><span>Leave</span></button>
@@ -177,6 +205,19 @@ function App() {
 
 function AvatarToken({ avatar, local = false }: { avatar: Avatar; local?: boolean }) {
   return <div className={`avatar-token ${local ? 'local' : ''} ${avatar.speaking ? 'speaking' : ''}`} style={{ left: `${avatar.x}%`, top: `${avatar.y}%` }}><div className="avatar-shadow" /><div className="avatar-body" style={{ background: avatar.color }}><span className="avatar-face">{local ? 'Y' : avatar.name[0]}</span></div><div className="avatar-name"><span className={`presence ${avatar.status}`} />{avatar.name}</div>{avatar.speaking && <span className="speaking-wave">)))</span>}</div>;
+}
+
+function RemoteMedia({ stream }: { peerId: string; stream: MediaStream }) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.srcObject = stream;
+      audioRef.current.play().catch(() => undefined);
+    }
+    if (videoRef.current) videoRef.current.srcObject = stream;
+  }, [stream]);
+  return <div className="remote-media"><audio ref={audioRef} autoPlay /><video ref={videoRef} autoPlay playsInline muted /></div>;
 }
 
 function emitPosition(socket: Socket | null, avatar: Avatar) {

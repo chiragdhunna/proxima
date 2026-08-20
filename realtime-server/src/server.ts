@@ -71,9 +71,11 @@ export function createRealtimeServer(httpServer = createServer()): RealtimeServe
       socket.join(roomId);
       socket.data.roomId = roomId;
       const room = rooms.get(roomId) ?? new Map<string, UserPosition>();
-      room.set(socket.id, { x: 0, y: 0, direction: 'down', isMoving: false });
+      const initialPosition: UserPosition = { x: 0, y: 0, direction: 'down', isMoving: false };
+      room.set(socket.id, initialPosition);
       rooms.set(roomId, room);
       connectedPairs.set(roomId, connectedPairs.get(roomId) ?? new Set<string>());
+      socket.to(roomId).emit(SOCKET_EVENTS.POSITION_BROADCAST, { userId: socket.id, ...initialPosition } satisfies PositionBroadcast);
     });
 
     socket.on(SOCKET_EVENTS.LEAVE_ROOM, () => {

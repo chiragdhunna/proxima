@@ -18,7 +18,9 @@ try {
   ]);
 
   const receivedPosition = new Promise((resolve) => {
-    secondClient.on('position-broadcast', resolve);
+    secondClient.on('position-broadcast', (position) => {
+      if (position.x === 42 && position.y === 84) resolve(position);
+    });
   });
   firstClient.emit('join-room', { roomId: 'relay-check' });
   secondClient.emit('join-room', { roomId: 'relay-check' });
