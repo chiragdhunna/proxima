@@ -1,0 +1,19 @@
+{
+  "name": "@proxima/realtime-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "test:relay": "pnpm build && node scripts/relay-check.mjs"
+  },
+  "dependencies": {
+    "@proxima/shared": "workspace:*",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "socket.io-client": "^4.8.1"
+  }
+}

@@ -1,0 +1,5 @@
+packages:
+  - client
+  - realtime-server
+  - api-server
+  - shared

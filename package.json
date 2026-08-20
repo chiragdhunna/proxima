@@ -1,0 +1,11 @@
+{
+  "name": "proxima",
+  "private": true,
+  "packageManager": "pnpm@11.22.0",
+  "scripts": {
+    "build": "pnpm --filter @proxima/shared build"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2"
+  }
+}
