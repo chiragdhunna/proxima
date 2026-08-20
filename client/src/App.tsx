@@ -80,7 +80,9 @@ function App() {
         avatar.id === position.userId ? { ...avatar, x: position.x, y: position.y } : avatar
       )));
     });
-    return () => socket.disconnect();
+    return () => {
+      socket.disconnect();
+    };
     // The socket should be created once for the room session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
