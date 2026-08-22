@@ -68,12 +68,14 @@ function App() {
   const [connectionLabel, setConnectionLabel] = useState('Room synced');
   const [sentMessages, setSentMessages] = useState(messages);
   const [remoteStreams, setRemoteStreams] = useState<Array<{ peerId: string; stream: MediaStream }>>([]);
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
 
   useEffect(() => {
     const socket = io(import.meta.env.VITE_REALTIME_URL ?? 'http://localhost:3001', { autoConnect: true });
     socketRef.current = socket;
     const webrtc = new WebRtcManager(socket, {
       onStatus: setConnectionLabel,
+      onLocalStream: setLocalStream,
       onRemoteStream: (peerId, stream) => {
         setRemoteStreams((current) => current.some((item) => item.peerId === peerId)
           ? current.map((item) => item.peerId === peerId ? { peerId, stream } : item)
@@ -177,8 +179,8 @@ function App() {
             <div className="rug rug-one" /><div className="rug rug-two" />
             <div className="plant plant-one">✦</div><div className="plant plant-two">✦</div>
             <div className="desk desk-one"><i /><i /><i /></div><div className="desk desk-two"><i /><i /><i /></div>
-            {remoteAvatars.map((avatar) => <AvatarToken key={avatar.id} avatar={avatar} />)}
-            <AvatarToken avatar={localAvatar} local />
+            {remoteAvatars.map((avatar) => <AvatarToken key={avatar.id} avatar={avatar} stream={remoteStreams.find((item) => item.peerId === avatar.id)?.stream} />)}
+            <AvatarToken avatar={localAvatar} local stream={localStream ?? undefined} />
             {remoteStreams.map(({ peerId, stream }) => <RemoteMedia key={peerId} peerId={peerId} stream={stream} />)}
             <div className="map-controls"><button aria-label="Zoom out">−</button><span>100%</span><button aria-label="Zoom in">+</button></div>
             <div className="stage-hint"><span className="key-chip">W</span><span className="key-chip">A</span><span className="key-chip">S</span><span className="key-chip">D</span><span>to move around</span></div>
@@ -203,8 +205,15 @@ function App() {
   );
 }
 
-function AvatarToken({ avatar, local = false }: { avatar: Avatar; local?: boolean }) {
-  return <div className={`avatar-token ${local ? 'local' : ''} ${avatar.speaking ? 'speaking' : ''}`} style={{ left: `${avatar.x}%`, top: `${avatar.y}%` }}><div className="avatar-shadow" /><div className="avatar-body" style={{ background: avatar.color }}><span className="avatar-face">{local ? 'Y' : avatar.name[0]}</span></div><div className="avatar-name"><span className={`presence ${avatar.status}`} />{avatar.name}</div>{avatar.speaking && <span className="speaking-wave">)))</span>}</div>;
+function AvatarToken({ avatar, local = false, stream }: { avatar: Avatar; local?: boolean; stream?: MediaStream }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.srcObject = stream ?? null;
+      if (stream) videoRef.current.play().catch(() => undefined);
+    }
+  }, [stream]);
+  return <div className={`avatar-token ${local ? 'local' : ''} ${avatar.speaking ? 'speaking' : ''}`} style={{ left: `${avatar.x}%`, top: `${avatar.y}%` }}><div className="avatar-shadow" /><div className="avatar-body" style={{ background: avatar.color }}><span className="avatar-face">{local ? 'Y' : avatar.name[0]}</span>{stream?.getVideoTracks().length ? <video className="avatar-video" ref={videoRef} autoPlay playsInline muted={local} /> : null}</div><div className="avatar-name"><span className={`presence ${avatar.status}`} />{avatar.name}</div>{avatar.speaking && <span className="speaking-wave">)))</span>}</div>;
 }
 
 function RemoteMedia({ stream }: { peerId: string; stream: MediaStream }) {

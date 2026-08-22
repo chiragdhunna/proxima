@@ -11,12 +11,14 @@ type PeerState = {
   connection: RTCPeerConnection;
   audioSender?: RTCRtpSender;
   videoSender?: RTCRtpSender;
+  pendingIceCandidates: RTCIceCandidateInit[];
   audioEnabled: boolean;
   videoEnabled: boolean;
 };
 
 export type WebRtcCallbacks = {
   onStatus: (message: string) => void;
+  onLocalStream: (stream: MediaStream) => void;
   onRemoteStream: (peerId: string, stream: MediaStream) => void;
 };
 
@@ -38,6 +40,13 @@ export class WebRtcManager {
     if (this.localStream) return;
     try {
       this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      this.callbacks.onLocalStream(this.localStream);
+      for (const peer of this.peers.values()) {
+        if (!peer.audioSender) {
+          peer.audioSender = peer.connection.addTrack(this.localStream.getAudioTracks()[0], this.localStream);
+        }
+      }
+      for (const [peerId, peer] of this.peers) await this.sendOffer(peerId, peer);
       this.callbacks.onStatus('Microphone ready');
     } catch {
       this.callbacks.onStatus('Microphone permission needed');
@@ -48,7 +57,10 @@ export class WebRtcManager {
     this.cameraEnabled = enabled;
     if (!enabled) {
       this.localStream?.getVideoTracks().forEach((track) => { track.enabled = false; });
-      for (const peer of this.peers.values()) peer.videoEnabled = false;
+      for (const peer of this.peers.values()) {
+        peer.videoEnabled = false;
+        void peer.videoSender?.replaceTrack(null);
+      }
       return false;
     }
 
@@ -79,7 +91,10 @@ export class WebRtcManager {
   setMicEnabled(enabled: boolean): void {
     this.micEnabled = enabled;
     this.localStream?.getAudioTracks().forEach((track) => { track.enabled = enabled; });
-    for (const peer of this.peers.values()) peer.audioEnabled = enabled;
+    for (const peer of this.peers.values()) {
+      peer.audioEnabled = enabled;
+      void peer.audioSender?.replaceTrack(enabled ? this.localStream?.getAudioTracks()[0] ?? null : null);
+    }
   }
 
   close(): void {
@@ -93,6 +108,7 @@ export class WebRtcManager {
     const peer = this.getPeer(peerId);
     peer.audioEnabled = this.micEnabled;
     peer.videoEnabled = this.cameraEnabled;
+    await this.updatePeerTracks(peer);
     this.callbacks.onStatus('Nearby audio connected');
     if ((this.socket.id ?? '') < peerId && peer.connection.signalingState === 'stable') {
       await this.sendOffer(peerId, peer);
@@ -103,7 +119,12 @@ export class WebRtcManager {
     const existing = this.peers.get(peerId);
     if (existing) return existing;
     const connection = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
-    const peer: PeerState = { connection, audioEnabled: this.micEnabled, videoEnabled: this.cameraEnabled };
+    const peer: PeerState = {
+      connection,
+      pendingIceCandidates: [],
+      audioEnabled: this.micEnabled,
+      videoEnabled: this.cameraEnabled,
+    };
     if (this.localStream) {
       const audioTrack = this.localStream.getAudioTracks()[0];
       if (audioTrack) peer.audioSender = connection.addTrack(audioTrack, this.localStream);
@@ -119,6 +140,7 @@ export class WebRtcManager {
   }
 
   private async sendOffer(peerId: string, peer: PeerState): Promise<void> {
+    if (peer.connection.signalingState !== 'stable') return;
     const offer = await peer.connection.createOffer();
     await peer.connection.setLocalDescription(offer);
     this.socket.emit(SOCKET_EVENTS.SIGNAL_OFFER, { targetPeerId: peerId, sdp: offer });
@@ -126,18 +148,29 @@ export class WebRtcManager {
 
   private async receiveOffer({ senderPeerId, sdp }: RelayedSignalOffer): Promise<void> {
     const peer = this.getPeer(senderPeerId);
+    if (peer.connection.signalingState !== 'stable') return;
+    await this.updatePeerTracks(peer);
     await peer.connection.setRemoteDescription(sdp);
+    await this.flushIceCandidates(peer);
     const answer = await peer.connection.createAnswer();
     await peer.connection.setLocalDescription(answer);
     this.socket.emit(SOCKET_EVENTS.SIGNAL_ANSWER, { targetPeerId: senderPeerId, sdp: answer });
   }
 
   private async receiveAnswer({ senderPeerId, sdp }: RelayedSignalAnswer): Promise<void> {
-    await this.getPeer(senderPeerId).connection.setRemoteDescription(sdp);
+    const peer = this.getPeer(senderPeerId);
+    if (peer.connection.signalingState !== 'have-local-offer') return;
+    await peer.connection.setRemoteDescription(sdp);
+    await this.flushIceCandidates(peer);
   }
 
   private async receiveIceCandidate({ senderPeerId, candidate }: RelayedSignalIceCandidate): Promise<void> {
-    await this.getPeer(senderPeerId).connection.addIceCandidate(candidate);
+    const peer = this.getPeer(senderPeerId);
+    if (!peer.connection.remoteDescription) {
+      peer.pendingIceCandidates.push(candidate);
+      return;
+    }
+    await peer.connection.addIceCandidate(candidate);
   }
 
   private mutePeer(peerId: string): void {
@@ -145,6 +178,27 @@ export class WebRtcManager {
     if (!peer) return;
     peer.audioEnabled = false;
     peer.videoEnabled = false;
+    void peer.audioSender?.replaceTrack(null);
+    void peer.videoSender?.replaceTrack(null);
     this.callbacks.onStatus('Out of range: media muted');
+  }
+
+  private async updatePeerTracks(peer: PeerState): Promise<void> {
+    if (!this.localStream) return;
+    const audioTrack = this.localStream.getAudioTracks()[0];
+    if (audioTrack) {
+      if (peer.audioSender) await peer.audioSender.replaceTrack(this.micEnabled ? audioTrack : null);
+      else if (this.micEnabled) peer.audioSender = peer.connection.addTrack(audioTrack, this.localStream);
+    }
+    const videoTrack = this.localStream.getVideoTracks()[0];
+    if (videoTrack && this.cameraEnabled) {
+      if (peer.videoSender) await peer.videoSender.replaceTrack(videoTrack);
+      else peer.videoSender = peer.connection.addTrack(videoTrack, this.localStream);
+    }
+  }
+
+  private async flushIceCandidates(peer: PeerState): Promise<void> {
+    const candidates = peer.pendingIceCandidates.splice(0);
+    for (const candidate of candidates) await peer.connection.addIceCandidate(candidate);
   }
 }
