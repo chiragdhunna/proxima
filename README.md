@@ -1,2 +1,132 @@
-# proxima
-Proxima — an open-source proximity-based virtual office powered by Phaser.js, React, Socket.IO, and WebRTC. Move around a 2D workspace, automatically connect with nearby teammates, and communicate through real-time proximity audio/video.
+# Proxima
+
+Proxima is an open-source proximity workspace: move a character around a shared 2D room and audio/video connects automatically when teammates enter range. It uses a browser client, a Socket.IO realtime server, and direct peer-to-peer WebRTC media. The realtime server never receives audio or video bytes.
+
+## Current experience
+
+- Six selectable environments: Studio office, Corner cafe, Open school, Playground, Rooftop garden, and Quiet library.
+- Five blocky character skins: Explorer, Builder, Astronaut, Scientist, and Ranger.
+- WASD or arrow-key movement with live position broadcasts.
+- Global room chat UI, participant labels, presence styling, and camera-on-avatar-head rendering.
+- Automatic mesh WebRTC audio/video negotiation on proximity entry.
+- Hysteresis: peers connect below 150 px and mute above 180 px without closing the connection.
+- Functional microphone and camera controls with browser permission prompts.
+
+## Repository layout
+
+```text
+client/           React/Vite workspace UI and client WebRTC manager
+realtime-server/  Socket.IO rooms, position relay, proximity loop, signaling relay
+shared/           Shared TypeScript event contracts and event constants
+api-server/       Reserved REST service package for the rooms phase
+maps/             Tiled theme asset directories
+docs/             Architecture, requirements, codebase guide, and troubleshooting
+```
+
+The shared contract lives in `shared/src/events.ts`. Client and server must import event names and payload types from there instead of creating ad-hoc socket messages.
+
+## Requirements
+
+- Node.js 20 or newer
+- pnpm 11 or newer
+- Two browsers for the cross-device media test
+- A microphone for audio; a webcam for video
+
+## Setup
+
+From the repository root:
+
+```bash
+pnpm install
+pnpm --filter @proxima/shared build
+pnpm --filter @proxima/realtime-server build
+pnpm --filter @proxima/client build
+```
+
+pnpm may ask about dependency build scripts. The repository policy allows the Vite dependency that needs compilation:
+
+```yaml
+allowBuilds:
+	esbuild: true
+```
+
+Start the realtime server in one terminal:
+
+```bash
+pnpm --filter @proxima/realtime-server start
+```
+
+Start the client in another:
+
+```bash
+cd client
+VITE_REALTIME_URL=http://localhost:3001 pnpm dev --host 0.0.0.0 --port 4173
+```
+
+Open `http://localhost:4173/` on the host laptop.
+
+## Two-laptop test
+
+On the host laptop, find its Wi-Fi address:
+
+```bash
+ip -4 addr show wlan0
+```
+
+Use the `inet` address, not `127.0.0.1` and not the Docker address `172.17.0.1`. For example, if the address is `10.62.65.158`, start the client with:
+
+```bash
+VITE_REALTIME_URL=http://10.62.65.158:3001 pnpm dev --host 0.0.0.0 --port 4173
+```
+
+Allow the two TCP ports through firewalld when needed:
+
+```bash
+sudo firewall-cmd --permanent --add-port=3001/tcp
+sudo firewall-cmd --permanent --add-port=4173/tcp
+sudo firewall-cmd --reload
+```
+
+Open this URL on both laptops:
+
+```text
+http://10.62.65.158:4173/
+```
+
+Allow microphone and camera access in both browsers. Move the avatars together. Audio/video should connect without a call request. Move them apart and media should mute while the peer connection remains open.
+
+## Troubleshooting
+
+### pnpm install fails on esbuild
+
+Confirm `pnpm-workspace.yaml` contains `allowBuilds: esbuild: true`, then run `pnpm install` again. A global pnpm store can also fail with a SQLite permission error; use a local store:
+
+```bash
+pnpm install --store-dir .pnpm-store
+```
+
+### The second laptop cannot load the page
+
+Use the host Wi-Fi address and verify the server is listening on all interfaces:
+
+```bash
+ss -ltnp | grep -E '3001|4173'
+```
+
+Do not use `localhost` or `172.17.0.1` from the second laptop. Guest Wi-Fi may have client isolation enabled.
+
+### The UI stays on Reconnecting
+
+The frontend URL is compiled when Vite starts. Stop and restart Vite with `VITE_REALTIME_URL` set to the host Wi-Fi address. Confirm the realtime server is running on port 3001.
+
+### Permission or media failures
+
+Use a secure context for non-localhost deployments: HTTPS is required by browsers for `getUserMedia`. Check the browser site-permission settings, then reload both tabs. WebRTC uses public STUN for development; restrictive networks require the planned coturn deployment.
+
+## Architecture and development notes
+
+Read the detailed guides in [docs/](docs/), especially [docs/CODEBASE.md](docs/CODEBASE.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). Phase 0 intentionally uses in-memory rooms and mesh WebRTC. Database rooms, Tiled zones, TURN, and broader administration are later phases.
+
+## License
+
+MIT is the resolved license direction for the project. A license file will be added as part of launch-readiness work.
