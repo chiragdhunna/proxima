@@ -218,7 +218,7 @@ function App() {
       <div className="workspace-layout">
         <aside className="left-rail">
           <button className="rail-button active" aria-label="Workspace"><Sparkles size={19} /><span>Space</span></button>
-          <button className="rail-button" aria-label="People"><Users size={19} /><span>People</span><b>4</b></button>
+          <button className="rail-button" aria-label="People"><Users size={19} /><span>People</span><b>{remoteAvatars.length + 1}</b></button>
           <button className="rail-button" aria-label="Messages" onClick={() => setChatOpen((open) => !open)}><MessageCircle size={19} /><span>Chat</span></button>
           <div className="rail-spacer" />
           <button className="rail-button" aria-label="Help"><CircleHelp size={19} /><span>Help</span></button>
@@ -228,7 +228,7 @@ function App() {
         <section className="world-column">
           <div className="world-toolbar">
             <div><p className="eyebrow">Tuesday, Aug 20</p><h1>Studio 07</h1></div>
-            <div className="world-tools"><button className="tool-button" onClick={() => setThemePickerOpen((open) => !open)}><span className="theme-swatch" style={{ background: theme.accent }} /> {theme.name} <ChevronDown size={14} /></button><button className="tool-button share-button" onClick={() => void navigator.clipboard?.writeText(window.location.href)}><Pin size={15} /> Copy invite link</button><button className="tool-icon" aria-label="Find a teammate"><Search size={18} /></button><button className="tool-icon" aria-label="More options"><MoreHorizontal size={19} /></button></div>
+            <div className="world-tools"><button className="tool-button" onClick={() => setThemePickerOpen((open) => !open)}><span className="theme-swatch" style={{ background: theme.accent }} /> {theme.name} <ChevronDown size={14} /></button><button className="tool-button share-button" onClick={() => void navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(ROOM_ID)}`)}><Pin size={15} /> Copy invite link</button><button className="tool-icon" aria-label="Find a teammate"><Search size={18} /></button><button className="tool-icon" aria-label="More options"><MoreHorizontal size={19} /></button></div>
           </div>
           {themePickerOpen && <ThemePicker theme={theme} onSelect={(nextTheme) => { setTheme(nextTheme); setThemePickerOpen(false); }} />}
           {avatarPickerOpen && <AvatarPicker selected={localAvatar.skin ?? 'explorer'} onSelect={(preset) => { setLocalAvatar((avatar) => ({ ...avatar, color: preset.color, skin: preset.skin })); setAvatarPickerOpen(false); }} />}
@@ -257,7 +257,7 @@ function App() {
 
         {chatOpen && <aside className="chat-panel">
           <div className="panel-heading"><div><p className="eyebrow">Room conversation</p><h2>Studio chat</h2></div><button className="icon-button" onClick={() => setChatOpen(false)} aria-label="Close chat"><X size={17} /></button></div>
-          <div className="chat-tabs"><button className="chat-tab active">Everyone <span>4</span></button><button className="chat-tab">Nearby</button></div>
+          <div className="chat-tabs"><button className="chat-tab active">Everyone <span>{remoteAvatars.length + 1}</span></button><button className="chat-tab">Nearby</button></div>
           <div className="messages">{sentMessages.map((item, index) => <div className="message" key={item.id}><div className="message-meta"><span className="message-avatar" style={{ background: index % 2 ? '#5b93d3' : '#f2b84b' }}>{item.author[0]}</span><strong>{item.author}</strong><time>{new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></div><p>{item.text}</p></div>)}</div>
           <form className="composer" onSubmit={sendMessage}><input value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Message the room..." aria-label="Message the room" /><button type="button" aria-label="Attach file"><Paperclip size={17} /></button><button type="submit" aria-label="Send message"><Send size={17} /></button></form>
         </aside>}

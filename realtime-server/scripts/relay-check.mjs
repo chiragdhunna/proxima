@@ -45,6 +45,7 @@ try {
 } finally {
   firstClient.close();
   secondClient.close();
+  realtimeServer.stop();
   await new Promise((resolve, reject) => realtimeServer.io.close((error) => error ? reject(error) : resolve()));
   httpServer.close();
 }
