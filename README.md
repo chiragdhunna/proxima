@@ -24,7 +24,7 @@ The workspace includes selectable environments, blocky character skins, live pre
 client/           React/Vite workspace UI and client WebRTC manager
 realtime-server/  Socket.IO rooms, position relay, proximity loop, signaling relay
 shared/           Shared TypeScript event contracts and event constants
-api-server/       Reserved REST service package for the rooms phase
+api-server/       Persistent REST API for auth and room records
 maps/             Tiled theme asset directories
 docs/             Architecture, requirements, codebase guide, and troubleshooting
 ```
@@ -46,6 +46,7 @@ From the repository root:
 pnpm install
 pnpm --filter @proxima/shared build
 pnpm --filter @proxima/realtime-server build
+pnpm --filter @proxima/api-server build
 pnpm --filter @proxima/client build
 ```
 
@@ -62,11 +63,23 @@ Start the realtime server in one terminal:
 pnpm --filter @proxima/realtime-server start
 ```
 
-Start the client in another:
+Start the API in a second terminal:
+
+```bash
+pnpm --filter @proxima/api-server start
+```
+
+Start the client in a third:
 
 ```bash
 cd client
 VITE_REALTIME_URL=http://localhost:3001 pnpm dev --host 0.0.0.0 --port 4173
+```
+
+For a non-local API address, set `VITE_API_URL` as well:
+
+```bash
+VITE_API_URL=http://localhost:3002 VITE_REALTIME_URL=http://localhost:3001 pnpm dev --host 0.0.0.0 --port 4173
 ```
 
 Open `http://localhost:4173/` on the host laptop.
@@ -89,6 +102,7 @@ Allow the two TCP ports through firewalld when needed:
 
 ```bash
 sudo firewall-cmd --permanent --add-port=3001/tcp
+sudo firewall-cmd --permanent --add-port=3002/tcp
 sudo firewall-cmd --permanent --add-port=4173/tcp
 sudo firewall-cmd --reload
 ```
@@ -100,6 +114,8 @@ http://10.62.65.158:4173/
 ```
 
 Allow microphone and camera access in both browsers. Move the avatars together. Audio/video should connect without a call request. Move them apart and media should mute while the peer connection remains open.
+
+The first visitor registers with email, password, display name, role, and avatar. Returning visitors use the Log in tab. The default room is `studio-07`; an invite link preserves it as `?room=studio-07`.
 
 ## Troubleshooting
 
@@ -125,13 +141,21 @@ Do not use `localhost` or `172.17.0.1` from the second laptop. Guest Wi-Fi may h
 
 The frontend URL is compiled when Vite starts. Stop and restart Vite with `VITE_REALTIME_URL` set to the host Wi-Fi address. Confirm the realtime server is running on port 3001.
 
+### Registration fails
+
+Confirm the API server is running on port 3002 and that the client was started with the matching `VITE_API_URL`. Check its health endpoint:
+
+```bash
+curl http://localhost:3002/health
+```
+
 ### Permission or media failures
 
 Use a secure context for non-localhost deployments: HTTPS is required by browsers for `getUserMedia`. Check the browser site-permission settings, then reload both tabs. WebRTC uses public STUN for development; restrictive networks require the planned coturn deployment.
 
 ## Architecture and development notes
 
-Read the detailed guides in [docs/](docs/), especially [docs/CODEBASE.md](docs/CODEBASE.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). Phase 0 intentionally uses in-memory rooms and mesh WebRTC. Database rooms, Tiled zones, TURN, and broader administration are later phases.
+Read the detailed guides in [docs/](docs/), especially [docs/CODEBASE.md](docs/CODEBASE.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). The API currently persists users and room records to a local JSON file; realtime positions and participant state remain in memory, and mesh WebRTC is used for media.
 
 ## License
 

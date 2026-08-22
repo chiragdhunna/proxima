@@ -25,6 +25,17 @@ The Node listeners should report `*:3001` and `*:4173` in `ss -ltnp`.
 
 The client needs microphone permission on connection and camera permission when the Camera control is enabled. For a remote LAN URL, serve the client over HTTPS because browsers restrict `getUserMedia` to secure contexts. Clear blocked site permissions before retrying.
 
+## API authentication
+
+Run the API separately from the realtime server:
+
+```bash
+pnpm --filter @proxima/api-server start
+curl http://localhost:3002/health
+```
+
+The client defaults to `http://localhost:3002`; use `VITE_API_URL` when the API runs on another host. Registration stores a salted password hash in the API data file, not the browser. Existing stale `localStorage` profiles without `proxima-token` are sent back to the login screen.
+
 ## WebRTC debugging
 
 Open DevTools on both clients. Look for `RTCPeerConnection` state transitions, ICE failures, and permission errors. Audio/video is P2P; the realtime server can only prove signaling and proximity, never media delivery.

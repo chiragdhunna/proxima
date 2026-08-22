@@ -2,7 +2,7 @@
 
 ## System shape
 
-Proxima is a pnpm workspace with one browser client, one realtime service, a shared contract package, and a reserved API package.
+Proxima is a pnpm workspace with one browser client, one realtime service, a shared contract package, and a persistent API service.
 
 ```text
 Browser React UI
@@ -31,6 +31,13 @@ The current UI uses CSS-rendered world furniture and avatars as a fast visual sp
 - `realtime-server/src/proximity.ts` is deliberately plain O(n²) pairwise math for the v1 room target. `connectedPairs` persists across ticks to implement the 150/180 px hysteresis band.
 - `realtime-server/src/index.ts` is the production listener entrypoint. Keeping it separate makes the factory importable in tests without opening a port.
 
+## API server
+
+- `api-server/src/index.ts` exposes registration, login, health, room lookup, and room creation endpoints.
+- User passwords are stored as salted Node `scrypt` hashes. Session tokens are held in memory for the running API process.
+- User and room records persist to `data/proxima.json` by default. Set `PROXIMA_DATA_FILE` to change the path; `data/` is ignored by Git.
+- The browser stores the returned profile and session token locally, then sends the profile with the Socket.IO room join. The realtime service remains responsible for live room state, not account storage.
+
 ## Shared events
 
 `shared/src/events.ts` is the source of truth for movement, proximity, signaling, presence, room configuration, zones, and socket event constants. When a feature needs a message, add its interface and constant there first.
@@ -49,6 +56,7 @@ The current UI uses CSS-rendered world furniture and avatars as a fast visual sp
 
 ```bash
 pnpm --filter @proxima/shared build
+pnpm --filter @proxima/api-server build
 pnpm --filter @proxima/realtime-server test:relay
 pnpm --filter @proxima/realtime-server test:proximity
 cd client && ./node_modules/.bin/tsc -p tsconfig.json && ./node_modules/.bin/vite build
