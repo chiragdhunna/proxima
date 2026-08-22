@@ -2,6 +2,12 @@
 
 Proxima is an open-source proximity workspace: move a character around a shared 2D room and audio/video connects automatically when teammates enter range. It uses a browser client, a Socket.IO realtime server, and direct peer-to-peer WebRTC media. The realtime server never receives audio or video bytes.
 
+## Screenshot
+
+![Proxima workspace showing the Studio 07 world, avatars, room chat, and media controls](docs/screenshots/workspace.png)
+
+The workspace includes selectable environments, blocky character skins, live presence, room chat, keyboard movement, and the proximity media controls.
+
 ## Current experience
 
 - Six selectable environments: Studio office, Corner cafe, Open school, Playground, Rooftop garden, and Quiet library.
