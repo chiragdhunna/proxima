@@ -3,6 +3,8 @@ import { Server } from 'socket.io';
 import {
   SOCKET_EVENTS,
   type JoinRoomEvent,
+  type ChatMessage,
+  type RoomParticipant,
   type MoveEvent,
   type PositionBroadcast,
   type SignalAnswer,
@@ -36,6 +38,7 @@ export function createRealtimeServer(httpServer = createServer()): RealtimeServe
   });
   const rooms = new Map<string, Map<string, UserPosition>>();
   const connectedPairs = new Map<string, Set<string>>();
+  const participants = new Map<string, Map<string, RoomParticipant>>();
 
   const removeFromRoom = (socket: Parameters<NonNullable<Parameters<typeof io.on>[1]>>[0]) => {
     const roomId = socket.data.roomId as string | undefined;
@@ -45,6 +48,7 @@ export function createRealtimeServer(httpServer = createServer()): RealtimeServe
 
     const room = rooms.get(roomId);
     room?.delete(socket.id);
+    participants.get(roomId)?.delete(socket.id);
     const roomPairs = connectedPairs.get(roomId);
     if (roomPairs) {
       for (const key of [...roomPairs]) {
@@ -56,13 +60,14 @@ export function createRealtimeServer(httpServer = createServer()): RealtimeServe
     if (room && room.size === 0) {
       rooms.delete(roomId);
       connectedPairs.delete(roomId);
+      participants.delete(roomId);
     }
     socket.leave(roomId);
     delete socket.data.roomId;
   };
 
   io.on('connection', (socket) => {
-    socket.on(SOCKET_EVENTS.JOIN_ROOM, ({ roomId }: JoinRoomEvent) => {
+    socket.on(SOCKET_EVENTS.JOIN_ROOM, ({ roomId, profile }: JoinRoomEvent) => {
       if (!roomId || typeof roomId !== 'string') {
         return;
       }
@@ -75,6 +80,21 @@ export function createRealtimeServer(httpServer = createServer()): RealtimeServe
       room.set(socket.id, initialPosition);
       rooms.set(roomId, room);
       connectedPairs.set(roomId, connectedPairs.get(roomId) ?? new Set<string>());
+      const roomParticipants = participants.get(roomId) ?? new Map<string, RoomParticipant>();
+      roomParticipants.set(socket.id, {
+        userId: socket.id,
+        displayName: profile?.displayName ?? `Guest ${socket.id.slice(0, 4)}`,
+        role: profile?.role ?? 'Guest',
+        color: profile?.color ?? '#5b93d3',
+        skin: profile?.skin ?? 'explorer',
+        x: 0,
+        y: 0,
+        micOn: true,
+        cameraOn: false,
+      });
+      participants.set(roomId, roomParticipants);
+      socket.emit(SOCKET_EVENTS.ROOM_STATE, [...roomParticipants.values()]);
+      socket.to(roomId).emit(SOCKET_EVENTS.ROOM_STATE, [...roomParticipants.values()]);
       socket.to(roomId).emit(SOCKET_EVENTS.POSITION_BROADCAST, { userId: socket.id, ...initialPosition } satisfies PositionBroadcast);
     });
 
@@ -101,8 +121,39 @@ export function createRealtimeServer(httpServer = createServer()): RealtimeServe
         isMoving: true,
       };
       rooms.get(roomId)?.set(socket.id, position);
+      const participant = participants.get(roomId)?.get(socket.id);
+      if (participant) {
+        participant.x = event.x;
+        participant.y = event.y;
+      }
       const broadcast: PositionBroadcast = { userId: socket.id, ...position };
       socket.to(roomId).emit(SOCKET_EVENTS.POSITION_BROADCAST, broadcast);
+    });
+
+    socket.on(SOCKET_EVENTS.CHAT_MESSAGE, ({ text }: { text: string }) => {
+      const roomId = socket.data.roomId as string | undefined;
+      if (!roomId || typeof text !== 'string' || !text.trim()) return;
+      const participant = participants.get(roomId)?.get(socket.id);
+      const message: ChatMessage = {
+        id: `${socket.id}-${Date.now()}`,
+        roomId,
+        userId: socket.id,
+        author: participant?.displayName ?? 'Guest',
+        text: text.trim().slice(0, 500),
+        createdAt: new Date().toISOString(),
+      };
+      io.to(roomId).emit(SOCKET_EVENTS.CHAT_MESSAGE_RECEIVED, message);
+    });
+
+    socket.on(SOCKET_EVENTS.MEDIA_STATE, ({ micOn, cameraOn }: { micOn: boolean; cameraOn: boolean }) => {
+      const roomId = socket.data.roomId as string | undefined;
+      if (!roomId) return;
+      const participant = participants.get(roomId)?.get(socket.id);
+      if (!participant) return;
+      participant.micOn = Boolean(micOn);
+      participant.cameraOn = Boolean(cameraOn);
+      const roomParticipants = participants.get(roomId);
+      if (roomParticipants) io.to(roomId).emit(SOCKET_EVENTS.ROOM_STATE, [...roomParticipants.values()]);
     });
 
     socket.on(SOCKET_EVENTS.SIGNAL_OFFER, (event: SignalOffer) => {

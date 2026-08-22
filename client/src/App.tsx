@@ -20,7 +20,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import { SOCKET_EVENTS, type PositionBroadcast } from '@proxima/shared';
+import { SOCKET_EVENTS, type ChatMessage, type PositionBroadcast, type RoomParticipant, type UserProfile } from '@proxima/shared';
 import { WebRtcManager } from './webrtc/WebRtcManager';
 
 type Avatar = {
@@ -60,7 +60,31 @@ const AVATAR_PRESETS = [
   { skin: 'ranger' as const, name: 'Ranger', color: '#68a66f', detail: 'Green vest' },
 ];
 
-const ROOM_ID = 'studio-07';
+function AuthScreen({ onComplete }: { onComplete: (profile: UserProfile, token: string) => void }) {
+  const [name, setName] = useState('');
+  const [role, setRole] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [selectedSkin, setSelectedSkin] = useState(AVATAR_PRESETS[0]);
+  const [mode, setMode] = useState<'register' | 'login'>('register');
+  const [error, setError] = useState('');
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setError('');
+    try {
+      const response = await fetch(`${API_URL}/api/auth/${mode}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password, profile: { displayName: name.trim(), role: role.trim() || 'Team member', color: selectedSkin.color, skin: selectedSkin.skin } }) });
+      const result = await response.json() as { error?: string; profile?: UserProfile; token?: string };
+      if (!response.ok || !result.profile || !result.token) throw new Error(result.error || 'Unable to authenticate.');
+      onComplete(result.profile, result.token);
+    } catch (submissionError) {
+      setError(submissionError instanceof Error ? submissionError.message : 'Unable to authenticate.');
+    }
+  }
+  return <main className="auth-shell"><div className="auth-card"><div className="brand-lockup"><span className="brand-mark">P</span><span>proxima</span></div><p className="eyebrow">A shared place to work</p><h1>{mode === 'register' ? 'Make a little room.' : 'Welcome back.'}</h1><p className="auth-copy">Create your profile, then invite your people into the same room.</p><div className="auth-tabs"><button className={mode === 'register' ? 'active' : ''} onClick={() => setMode('register')}>Register</button><button className={mode === 'login' ? 'active' : ''} onClick={() => setMode('login')}>Log in</button></div><form onSubmit={submit}><label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoFocus required /></label><label>Password<input type="password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" required /></label>{mode === 'register' && <><label>Name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Your display name" required /></label><label>Role <span>optional</span><input value={role} onChange={(event) => setRole(event.target.value)} placeholder="Design, engineering, research..." /></label><fieldset><legend>Choose your character</legend><div className="auth-avatar-row">{AVATAR_PRESETS.map((preset) => <button type="button" className={preset.skin === selectedSkin.skin ? 'selected' : ''} key={preset.skin} onClick={() => setSelectedSkin(preset)}><span className="avatar-preview" style={{ background: preset.color }}><i /></span><small>{preset.name}</small></button>)}</div></fieldset></>}{error && <p className="auth-error">{error}</p>}<button className="auth-submit" type="submit">{mode === 'register' ? 'Enter workspace' : 'Continue to workspace'} <span>→</span></button></form><p className="auth-note">Passwords are stored as secure hashes by the Proxima API.</p></div></main>;
+}
+
+const ROOM_ID = new URLSearchParams(window.location.search).get('room') ?? 'studio-07';
+const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3002';
 const STARTING_AVATAR: Avatar = {
   id: 'local',
   name: 'You',
@@ -72,33 +96,32 @@ const STARTING_AVATAR: Avatar = {
   status: 'online',
 };
 
-const INITIAL_AVATARS: Avatar[] = [
-  { id: 'maya', name: 'Maya Chen', role: 'Research', color: '#f2b84b', x: 31, y: 26, status: 'online', speaking: true },
-  { id: 'jon', name: 'Jon Bell', role: 'Engineering', color: '#5b93d3', x: 68, y: 32, status: 'online' },
-  { id: 'nora', name: 'Nora Singh', role: 'Content', color: '#9c7bd7', x: 75, y: 67, status: 'idle' },
-];
-
-const messages = [
-  { author: 'Maya Chen', text: 'The quiet room is free if anyone needs a focus block.', time: '10:18' },
-  { author: 'Jon Bell', text: 'I left the latest prototype on the whiteboard.', time: '10:21' },
-];
-
 function App() {
   const socketRef = useRef<Socket | null>(null);
   const webrtcRef = useRef<WebRtcManager | null>(null);
   const [localAvatar, setLocalAvatar] = useState(STARTING_AVATAR);
-  const [remoteAvatars, setRemoteAvatars] = useState<Avatar[]>(INITIAL_AVATARS);
+  const [remoteAvatars, setRemoteAvatars] = useState<Avatar[]>([]);
   const [micOn, setMicOn] = useState(true);
   const [cameraOn, setCameraOn] = useState(false);
   const [chatOpen, setChatOpen] = useState(true);
   const [message, setMessage] = useState('');
   const [connectionLabel, setConnectionLabel] = useState('Room synced');
-  const [sentMessages, setSentMessages] = useState(messages);
+  const [sentMessages, setSentMessages] = useState<ChatMessage[]>([]);
   const [remoteStreams, setRemoteStreams] = useState<Array<{ peerId: string; stream: MediaStream }>>([]);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [theme, setTheme] = useState(THEMES[0]);
   const [themePickerOpen, setThemePickerOpen] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [profile, setProfile] = useState<UserProfile | null>(() => {
+    const saved = localStorage.getItem('proxima-profile');
+    return saved && localStorage.getItem('proxima-token') ? JSON.parse(saved) as UserProfile : null;
+  });
+
+  useEffect(() => {
+    if (profile) setLocalAvatar((avatar) => ({ ...avatar, name: profile.displayName, role: profile.role, color: profile.color, skin: profile.skin }));
+  }, [profile]);
+
+  if (!profile) return <AuthScreen onComplete={(nextProfile, token) => { localStorage.setItem('proxima-profile', JSON.stringify(nextProfile)); localStorage.setItem('proxima-token', token); setProfile(nextProfile); }} />;
 
   useEffect(() => {
     const socket = io(import.meta.env.VITE_REALTIME_URL ?? 'http://localhost:3001', { autoConnect: true });
@@ -115,15 +138,19 @@ function App() {
     webrtcRef.current = webrtc;
     socket.on('connect', () => {
       setConnectionLabel('Room synced');
-      socket.emit('join-room', { roomId: ROOM_ID });
+      socket.emit(SOCKET_EVENTS.JOIN_ROOM, { roomId: ROOM_ID, profile });
       emitPosition(socket, localAvatar);
       void webrtc.startAudio();
     });
     socket.on('disconnect', () => setConnectionLabel('Reconnecting...'));
+    socket.on(SOCKET_EVENTS.ROOM_STATE, (state: RoomParticipant[]) => {
+      setRemoteAvatars(state.filter((participant) => participant.userId !== socket.id).map((participant) => ({ id: participant.userId, name: participant.displayName, role: participant.role, color: participant.color, skin: participant.skin, x: participant.x, y: participant.y, status: 'online' })));
+    });
+    socket.on(SOCKET_EVENTS.CHAT_MESSAGE_RECEIVED, (chatMessage: ChatMessage) => setSentMessages((current) => [...current, chatMessage]));
     socket.on(SOCKET_EVENTS.POSITION_BROADCAST, (position: PositionBroadcast) => {
       setRemoteAvatars((current) => current.some((avatar) => avatar.id === position.userId)
         ? current.map((avatar) => avatar.id === position.userId ? { ...avatar, x: position.x, y: position.y } : avatar)
-        : [...current, { id: position.userId, name: `Guest ${position.userId.slice(0, 4)}`, role: 'Guest', color: '#5b93d3', x: position.x, y: position.y, status: 'online' }]);
+        : [...current, { id: position.userId, name: `Guest ${position.userId.slice(0, 4)}`, role: 'Guest', color: '#5b93d3', skin: 'explorer', x: position.x, y: position.y, status: 'online' }]);
     });
     return () => {
       webrtc.close();
@@ -131,7 +158,7 @@ function App() {
     };
     // The socket should be created once for the room session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [profile]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -157,7 +184,7 @@ function App() {
   function sendMessage(event: React.FormEvent) {
     event.preventDefault();
     if (!message.trim()) return;
-    setSentMessages((current) => [...current, { author: 'You', text: message.trim(), time: 'now' }]);
+    socketRef.current?.emit(SOCKET_EVENTS.CHAT_MESSAGE, { text: message.trim() });
     setMessage('');
   }
 
@@ -165,6 +192,7 @@ function App() {
     setMicOn((enabled) => {
       const next = !enabled;
       webrtcRef.current?.setMicEnabled(next);
+      socketRef.current?.emit(SOCKET_EVENTS.MEDIA_STATE, { micOn: next, cameraOn });
       return next;
     });
   }
@@ -172,6 +200,7 @@ function App() {
   async function toggleCamera() {
     const enabled = await webrtcRef.current?.setCameraEnabled(!cameraOn);
     setCameraOn(enabled ?? false);
+    socketRef.current?.emit(SOCKET_EVENTS.MEDIA_STATE, { micOn, cameraOn: enabled ?? false });
   }
 
   return (
@@ -199,7 +228,7 @@ function App() {
         <section className="world-column">
           <div className="world-toolbar">
             <div><p className="eyebrow">Tuesday, Aug 20</p><h1>Studio 07</h1></div>
-            <div className="world-tools"><button className="tool-button" onClick={() => setThemePickerOpen((open) => !open)}><span className="theme-swatch" style={{ background: theme.accent }} /> {theme.name} <ChevronDown size={14} /></button><button className="tool-icon" aria-label="Find a teammate"><Search size={18} /></button><button className="tool-icon" aria-label="More options"><MoreHorizontal size={19} /></button></div>
+            <div className="world-tools"><button className="tool-button" onClick={() => setThemePickerOpen((open) => !open)}><span className="theme-swatch" style={{ background: theme.accent }} /> {theme.name} <ChevronDown size={14} /></button><button className="tool-button share-button" onClick={() => void navigator.clipboard?.writeText(window.location.href)}><Pin size={15} /> Copy invite link</button><button className="tool-icon" aria-label="Find a teammate"><Search size={18} /></button><button className="tool-icon" aria-label="More options"><MoreHorizontal size={19} /></button></div>
           </div>
           {themePickerOpen && <ThemePicker theme={theme} onSelect={(nextTheme) => { setTheme(nextTheme); setThemePickerOpen(false); }} />}
           {avatarPickerOpen && <AvatarPicker selected={localAvatar.skin ?? 'explorer'} onSelect={(preset) => { setLocalAvatar((avatar) => ({ ...avatar, color: preset.color, skin: preset.skin })); setAvatarPickerOpen(false); }} />}
@@ -229,7 +258,7 @@ function App() {
         {chatOpen && <aside className="chat-panel">
           <div className="panel-heading"><div><p className="eyebrow">Room conversation</p><h2>Studio chat</h2></div><button className="icon-button" onClick={() => setChatOpen(false)} aria-label="Close chat"><X size={17} /></button></div>
           <div className="chat-tabs"><button className="chat-tab active">Everyone <span>4</span></button><button className="chat-tab">Nearby</button></div>
-          <div className="messages">{sentMessages.map((item, index) => <div className="message" key={`${item.time}-${index}`}><div className="message-meta"><span className="message-avatar" style={{ background: index % 2 ? '#5b93d3' : '#f2b84b' }}>{item.author[0]}</span><strong>{item.author}</strong><time>{item.time}</time></div><p>{item.text}</p></div>)}</div>
+          <div className="messages">{sentMessages.map((item, index) => <div className="message" key={item.id}><div className="message-meta"><span className="message-avatar" style={{ background: index % 2 ? '#5b93d3' : '#f2b84b' }}>{item.author[0]}</span><strong>{item.author}</strong><time>{new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></div><p>{item.text}</p></div>)}</div>
           <form className="composer" onSubmit={sendMessage}><input value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Message the room..." aria-label="Message the room" /><button type="button" aria-label="Attach file"><Paperclip size={17} /></button><button type="submit" aria-label="Send message"><Send size={17} /></button></form>
         </aside>}
       </div>

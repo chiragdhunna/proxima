@@ -8,6 +8,31 @@ export interface MoveEvent {
 
 export interface JoinRoomEvent {
   roomId: string;
+  profile?: UserProfile;
+}
+
+export interface UserProfile {
+  displayName: string;
+  role: string;
+  color: string;
+  skin: 'explorer' | 'builder' | 'astronaut' | 'scientist' | 'ranger';
+}
+
+export interface RoomParticipant extends UserProfile {
+  userId: string;
+  x: number;
+  y: number;
+  micOn: boolean;
+  cameraOn: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  roomId: string;
+  userId: string;
+  author: string;
+  text: string;
+  createdAt: string;
 }
 
 export interface PositionBroadcast {
@@ -87,6 +112,10 @@ export interface Zone {
 export const SOCKET_EVENTS = {
   JOIN_ROOM: 'join-room',
   LEAVE_ROOM: 'leave-room',
+  ROOM_STATE: 'room-state',
+  CHAT_MESSAGE: 'chat-message',
+  CHAT_MESSAGE_RECEIVED: 'chat-message-received',
+  MEDIA_STATE: 'media-state',
   MOVE: 'move',
   POSITION_BROADCAST: 'position-broadcast',
   PEER_SHOULD_CONNECT: 'peer-should-connect',
