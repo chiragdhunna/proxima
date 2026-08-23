@@ -1,22 +1,39 @@
 import cors from 'cors';
 import express from 'express';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { Pool } from 'pg';
 
-type StoredUser = { id: string; email: string; passwordHash: string; profile: Record<string, string> };
-type Store = { users: StoredUser[]; rooms: Array<{ id: string; name: string; createdBy: string }> };
-const databasePath = process.env.PROXIMA_DATA_FILE ?? './data/proxima.json';
-const initialStore: Store = { users: [], rooms: [{ id: 'studio-07', name: 'Studio 07', createdBy: 'system' }] };
-const store: Store = existsSync(databasePath) ? JSON.parse(readFileSync(databasePath, 'utf8')) : initialStore;
-const sessions = new Map<string, string>();
+type UserProfile = { displayName: string; role: string; color: string; skin: string };
+type StoredUser = { id: string; email: string; passwordHash: string; profile: UserProfile };
+type Room = { id: string; name: string; createdBy: string };
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) throw new Error('DATABASE_URL must be set to a PostgreSQL connection string.');
+
+const database = new Pool({ connectionString: databaseUrl });
 const app = express();
 app.use(cors());
 app.use(express.json());
 
-function persist() {
-  const directory = databasePath.slice(0, databasePath.lastIndexOf('/'));
-  if (directory) mkdirSync(directory, { recursive: true });
-  writeFileSync(databasePath, JSON.stringify(store, null, 2));
+async function initializeDatabase() {
+  await database.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id UUID PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      profile JSONB NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS rooms (
+      id TEXT PRIMARY KEY,
+      name VARCHAR(60) NOT NULL,
+      created_by TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    INSERT INTO rooms (id, name, created_by)
+    VALUES ('studio-07', 'Studio 07', 'system')
+    ON CONFLICT (id) DO NOTHING;
+  `);
 }
 function hashPassword(password: string, salt = randomBytes(16).toString('hex')) {
   return `${salt}:${scryptSync(password, salt, 64).toString('hex')}`;
@@ -28,33 +45,56 @@ function verifyPassword(password: string, stored: string) {
 }
 function authResponse(user: StoredUser) {
   const token = randomUUID();
-  sessions.set(token, user.id);
   return { token, profile: user.profile };
 }
+function isProfile(value: unknown): value is UserProfile {
+  if (!value || typeof value !== 'object') return false;
+  const profile = value as Partial<UserProfile>;
+  return ['displayName', 'role', 'color', 'skin'].every((field) => typeof profile[field as keyof UserProfile] === 'string');
+}
 
-app.post('/api/auth/register', (request, response) => {
+app.post('/api/auth/register', async (request, response) => {
   const { email, password, profile } = request.body ?? {};
-  if (typeof email !== 'string' || typeof password !== 'string' || password.length < 8 || !profile?.displayName) return response.status(400).json({ error: 'Email, display name, and an 8-character password are required.' });
-  if (store.users.some((user) => user.email === email.toLowerCase())) return response.status(409).json({ error: 'An account with that email already exists.' });
+  if (typeof email !== 'string' || typeof password !== 'string' || password.length < 8 || !isProfile(profile) || !profile.displayName.trim()) return response.status(400).json({ error: 'Email, display name, and an 8-character password are required.' });
   const user: StoredUser = { id: randomUUID(), email: email.toLowerCase(), passwordHash: hashPassword(password), profile };
-  store.users.push(user); persist(); return response.status(201).json(authResponse(user));
+  try {
+    await database.query('INSERT INTO users (id, email, password_hash, profile) VALUES ($1, $2, $3, $4::jsonb)', [user.id, user.email, user.passwordHash, JSON.stringify(user.profile)]);
+    return response.status(201).json(authResponse(user));
+  } catch (error) {
+    if ((error as { code?: string }).code === '23505') return response.status(409).json({ error: 'An account with that email already exists.' });
+    throw error;
+  }
 });
-app.post('/api/auth/login', (request, response) => {
+app.post('/api/auth/login', async (request, response) => {
   const { email, password } = request.body ?? {};
-  const user = store.users.find((candidate) => candidate.email === String(email).toLowerCase());
+  const result = await database.query<StoredUser>('SELECT id, email, password_hash AS "passwordHash", profile FROM users WHERE email = $1', [String(email).toLowerCase()]);
+  const user = result.rows[0];
   if (!user || typeof password !== 'string' || !verifyPassword(password, user.passwordHash)) return response.status(401).json({ error: 'Invalid email or password.' });
   return response.json(authResponse(user));
 });
-app.get('/api/rooms/:roomId', (request, response) => {
-  const room = store.rooms.find((candidate) => candidate.id === request.params.roomId);
+app.get('/api/rooms/:roomId', async (request, response) => {
+  const result = await database.query<Room>('SELECT id, name, created_by AS "createdBy" FROM rooms WHERE id = $1', [request.params.roomId]);
+  const room = result.rows[0];
   return room ? response.json(room) : response.status(404).json({ error: 'Room not found.' });
 });
-app.post('/api/rooms', (request, response) => {
+app.post('/api/rooms', async (request, response) => {
   const { name, createdBy } = request.body ?? {};
   const room = { id: randomBytes(4).toString('hex'), name: String(name || 'New room').slice(0, 60), createdBy: String(createdBy || 'guest') };
-  store.rooms.push(room); persist(); return response.status(201).json(room);
+  await database.query('INSERT INTO rooms (id, name, created_by) VALUES ($1, $2, $3)', [room.id, room.name, room.createdBy]);
+  return response.status(201).json(room);
 });
-app.get('/health', (_request, response) => response.json({ ok: true }));
+app.get('/health', async (_request, response) => {
+  await database.query('SELECT 1');
+  return response.json({ ok: true });
+});
 
 const port = Number(process.env.PORT ?? 3002);
-app.listen(port, () => console.log(`Proxima API server listening on port ${port}`));
+async function main() {
+  await initializeDatabase();
+  app.listen(port, () => console.log(`Proxima API server listening on port ${port}`));
+}
+
+void main().catch((error: unknown) => {
+  console.error('Unable to start Proxima API server.', error);
+  process.exitCode = 1;
+});
