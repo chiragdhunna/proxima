@@ -16,7 +16,7 @@ Proxima is an open-source proximity workspace: move a character around a shared 
 
 ![Proxima workspace showing the Studio 07 world, avatars, room chat, and media controls](docs/screenshots/workspace.png)
 
-The database is a backend-only local JSON store, so it has no user-facing screen. It persists user and room records to `data/proxima.json` by default.
+The PostgreSQL database is backend-only, so it has no user-facing screen. It persists user and room records.
 
 The workspace includes selectable environments, blocky character skins, live presence, room chat, keyboard movement, and the proximity media controls.
 
@@ -47,6 +47,7 @@ The shared contract lives in `shared/src/events.ts`. Client and server must impo
 
 - Node.js 20 or newer
 - pnpm 11 or newer
+- PostgreSQL 14 or newer (local installation or hosted instance)
 - Two browsers for the cross-device media test
 - A microphone for audio; a webcam for video
 
@@ -78,8 +79,10 @@ pnpm --filter @proxima/realtime-server start
 Start the API in a second terminal:
 
 ```bash
-pnpm --filter @proxima/api-server start
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/proxima pnpm --filter @proxima/api-server start
 ```
+
+`DATABASE_URL` is required. On its first start, the API creates the `users` and `rooms` tables and seeds the default `studio-07` room without modifying existing data. For a hosted PostgreSQL service, use the provider's connection string as `DATABASE_URL`.
 
 Start the client in a third:
 
@@ -153,9 +156,9 @@ Do not use `localhost` or `172.17.0.1` from the second laptop. Guest Wi-Fi may h
 
 The frontend URL is compiled when Vite starts. Stop and restart Vite with `VITE_REALTIME_URL` set to the host Wi-Fi address. Confirm the realtime server is running on port 3001.
 
-### Registration fails
+### Registration or API startup fails
 
-Confirm the API server is running on port 3002 and that the client was started with the matching `VITE_API_URL`. Check its health endpoint:
+Confirm `DATABASE_URL` is set to a reachable PostgreSQL database, then start the API server on port 3002. Ensure the client was started with the matching `VITE_API_URL`. Check its health endpoint:
 
 ```bash
 curl http://localhost:3002/health
@@ -167,7 +170,7 @@ Use a secure context for non-localhost deployments: HTTPS is required by browser
 
 ## Architecture and development notes
 
-Read the detailed guides in [docs/](docs/), especially [docs/CODEBASE.md](docs/CODEBASE.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). The API currently persists users and room records to a local JSON file; realtime positions and participant state remain in memory, and mesh WebRTC is used for media.
+Read the detailed guides in [docs/](docs/), especially [docs/CODEBASE.md](docs/CODEBASE.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). The API persists users and room records to PostgreSQL; realtime positions and participant state remain in memory, and mesh WebRTC is used for media.
 
 ## License
 

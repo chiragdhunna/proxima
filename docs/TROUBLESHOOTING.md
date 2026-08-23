@@ -30,11 +30,11 @@ The client needs microphone permission on connection and camera permission when 
 Run the API separately from the realtime server:
 
 ```bash
-pnpm --filter @proxima/api-server start
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/proxima pnpm --filter @proxima/api-server start
 curl http://localhost:3002/health
 ```
 
-The client defaults to `http://localhost:3002`; use `VITE_API_URL` when the API runs on another host. Registration stores a salted password hash in the API data file, not the browser. Existing stale `localStorage` profiles without `proxima-token` are sent back to the login screen.
+The client defaults to `http://localhost:3002`; use `VITE_API_URL` when the API runs on another host. The API requires `DATABASE_URL` to point to PostgreSQL and creates its schema automatically at startup. Registration stores a salted password hash in PostgreSQL, not the browser. Existing stale `localStorage` profiles without `proxima-token` are sent back to the login screen.
 
 ## WebRTC debugging
 
