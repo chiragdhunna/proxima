@@ -56,12 +56,15 @@ The shared contract lives in `shared/src/events.ts`. Client and server must impo
 From the repository root:
 
 ```bash
+cp .env.example .env
 pnpm install
 pnpm --filter @proxima/shared build
 pnpm --filter @proxima/realtime-server build
 pnpm --filter @proxima/api-server build
 pnpm --filter @proxima/client build
 ```
+
+Edit `.env` to use your local or hosted PostgreSQL connection. `.env` is ignored by Git; use `.env.example` as the shareable configuration template. Vite reads the `VITE_*` variables from this root file, while the API reads `DATABASE_URL` from it. In a deployment platform, configure the same values in its environment-variable settings instead of uploading `.env`.
 
 pnpm may ask about dependency build scripts. The repository policy allows the Vite dependency that needs compilation:
 
@@ -79,7 +82,7 @@ pnpm --filter @proxima/realtime-server start
 Start the API in a second terminal:
 
 ```bash
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/proxima pnpm --filter @proxima/api-server start
+pnpm --filter @proxima/api-server start
 ```
 
 `DATABASE_URL` is required. On its first start, the API creates the `users` and `rooms` tables and seeds the default `studio-07` room without modifying existing data. For a hosted PostgreSQL service, use the provider's connection string as `DATABASE_URL`.

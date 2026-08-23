@@ -1,12 +1,16 @@
 import cors from 'cors';
+import dotenv from 'dotenv';
 import express from 'express';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { Pool } from 'pg';
 
 type UserProfile = { displayName: string; role: string; color: string; skin: string };
 type StoredUser = { id: string; email: string; passwordHash: string; profile: UserProfile };
 type Room = { id: string; name: string; createdBy: string };
 
+dotenv.config({ path: resolve(fileURLToPath(new URL('../..', import.meta.url)), '.env'), quiet: true });
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL must be set to a PostgreSQL connection string.');
 

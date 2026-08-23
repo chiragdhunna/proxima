@@ -35,7 +35,7 @@ The current UI uses CSS-rendered world furniture and avatars as a fast visual sp
 
 - `api-server/src/index.ts` exposes registration, login, health, room lookup, and room creation endpoints.
 - User passwords are stored as salted Node `scrypt` hashes. Session tokens are held in memory for the running API process.
-- User and room records persist to PostgreSQL. The required `DATABASE_URL` environment variable supplies the connection string.
+- User and room records persist to PostgreSQL. The required `DATABASE_URL` environment variable is loaded from the root `.env` file locally; `.env.example` is the committed template.
 - On startup, the API creates the `users` and `rooms` tables if needed and seeds `studio-07` with `ON CONFLICT DO NOTHING`; it never resets existing records.
 - The browser stores the returned profile and session token locally, then sends the profile with the Socket.IO room join. The realtime service remains responsible for live room state, not account storage.
 
